@@ -4,6 +4,7 @@
 *.cpp linguist-language=C++
 *.h   linguist-language=C++
 *.asm linguist-language=Assembly
+*.inc linguist-language=Assembly
 
 # 方案 B：如果你希望 XML 参与统计，请注释掉上面两行，改用下面这行
 # *.xml linguist-detectable=true
