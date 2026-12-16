@@ -200,7 +200,7 @@ jumptable DefWindowProc,\
 	WM_KEYDOWN,presskey,\
 	WM_LBUTTONDOWN,click
 
-clearColor:dd 0,0,0,0
+clearColor:dd 0,0,0,1.0
 
 backgroundColor:dd 0,1.0,0.5,1.0
 
