@@ -1,8 +1,6 @@
 # ================= 语言统计配置 =================
 
 # 1. 核心语言强制归类
-*.cpp linguist-language=C++
-*.h   linguist-language=C++
 *.asm linguist-language=Assembly
 *.inc linguist-language=Assembly
 
