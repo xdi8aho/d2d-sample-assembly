@@ -312,4 +312,4 @@ ret
 	leave
 	ret
 
-PEStruct_data_section "dxtest.xml"
+PEStruct_data_section "dxtest.xml",256,"v2-1eac72"
