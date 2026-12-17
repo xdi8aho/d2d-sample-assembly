@@ -3,6 +3,7 @@
 %include "system/com.inc"
 %include "shell/user32.inc"
 %include "directx/d2d.inc"
+%include "audiodev/xaudio.inc"
 
 dos_stub
 PEStruct_header IMAGE_SUBSYSTEM_WINDOWS_GUI,\
@@ -27,19 +28,36 @@ struc runtime_data_base
 	POINTER .hwnd
 	.window_position resb window_position_size
 	POINTER .pBrush
-	POINTER .stackspace
+	POINTER .ppXAudio2
+	POINTER .IXAudio2MasteringVoice
+	POINTER .ppSourceVoice
+	.XAUDIO2_BUFFER resb XAUDIO2_BUFFER_size
 endstruc
 
 enter
 
 lea rsi,[data_section+runtime_data_base.window_position]
-%xdefine runtime_data_base rsi-runtime_data_base.window_position
+%xdefine runtime_data rsi-runtime_data_base.window_position+runtime_data_base.%+
 
+invoke CoInitializeEx,\
+	pvReserved,NULL,\
+	dwCoInit,COINIT_MULTITHREADED,\
+	shadow
 
-mov [rsi+window_position.x],		dword 256
-mov [rsi+window_position.y],		dword 256
-mov [rsi+window_position.width],	dword 1024
-mov [rsi+window_position.height],	dword 1024
+%define XAUDIO2_BUFFER runtime_data XAUDIO2_BUFFER+XAUDIO2_BUFFER.%+
+
+invoke VirtualAlloc,\
+	lpAddress,NULL,\
+	dwSize,0x100000,\
+	flAllocationType,MEM_COMMIT | MEM_RESERVE,\
+	flProtect,PAGE_READWRITE
+
+mov [XAUDIO2_BUFFER pAudioData],VirtualAlloc.rv
+
+mov [rsi+window_position.x],dword 256
+mov [rsi+window_position.y],dword 256
+mov [rsi+window_position.width],dword 1024
+mov [rsi+window_position.height],dword 1024
 
 ;invoke GetSystemMetrics,\
 ;	nIndex,SM_CXSCREEN,\
@@ -52,15 +70,14 @@ mov [rsi+window_position.height],	dword 1024
 
 lea rax,[rel jumptable_default]
 
-mov [runtime_data_base+runtime_data_base.windproc],rax
-mov [runtime_data_base+runtime_data_base.maxmessage],word WM_LBUTTONDOWN
+mov [runtime_data windproc],rax
+mov [runtime_data maxmessage],3
 lea rcx,[rel window_class_name]
 call create_window_primary
-%xdefine runtime_data_base rsi-runtime_data_base.pBrush
-mov [runtime_data_base+runtime_data_base.hwnd],CreateWindowExA.rv
+%define runtime_data rsi-runtime_data_base.pBrush+runtime_data_base.%+
+mov [runtime_data hwnd],CreateWindowExA.rv
 
 
-reserve 8
 clr xmm0
 vmovdqu [rbp-0x20],ymm0
 mov eax,__float32__(96.0)
@@ -72,32 +89,73 @@ invoke D2D1CreateFactory,\
 	factoryType,D2D1_FACTORY_TYPE_SINGLE_THREADED,\
 	riid,[rel IID_ID2D1Factory],\
 	pFactoryOptions,NULL,\
-	ppIFactory,[runtime_data_base+runtime_data_base.ID2D1Factory]
+	ppIFactory,[runtime_data ID2D1Factory],\
+	shadow
 
 
-mov [runtime_data_base+runtime_data_base.window_position+window_position.x],dword D2D1_PRESENT_OPTIONS_IMMEDIATELY
-comcall [runtime_data_base+runtime_data_base.ID2D1Factory],\
+mov [runtime_data window_position+window_position.x],dword D2D1_PRESENT_OPTIONS_IMMEDIATELY
+comcall [runtime_data ID2D1Factory],\
 	ID2D1Factory,CreateHwndRenderTarget,\
-	hwndRenderTarget,[runtime_data_base+runtime_data_base.ID2D1RenderTarget],\
-	hwndRenderTargetProperties,[runtime_data_base+runtime_data_base.hwnd],\
+	hwndRenderTarget,[runtime_data ID2D1RenderTarget],\
+	hwndRenderTargetProperties,[runtime_data hwnd],\
 	renderTargetProperties,[rbp-0x20]
 
 
-comcall [runtime_data_base+runtime_data_base.ID2D1RenderTarget],\
+comcall [runtime_data ID2D1RenderTarget],\
 	ID2D1RenderTarget,CreateSolidColorBrush,\
-	solidColorBrush,[runtime_data_base+runtime_data_base.pBrush],\
+	solidColorBrush,[runtime_data pBrush],\
 	color,[rel clearColor],\
 	brushProperties,NULL
 
-and rsp,-page_size
-add rsp,-page_size
-mov eax,[rsp]
-add rsp,-page_size
-mov [runtime_data_base+runtime_data_base.stackspace],rsp
+invoke XAudio2Create,\
+	ppXAudio2,[runtime_data ppXAudio2],\
+	Flags,0,\
+	XAudio2Processor,XAUDIO2_DEFAULT_PROCESSOR
+
+clr CreateMasteringVoice.InputChannels; XAUDIO2_DEFAULT_CHANNELS
+clr CreateMasteringVoice.InputSampleRate; XAUDIO2_DEFAULT_SAMPLERATE
+mov CreateMasteringVoice.szDeviceId,rax
+mov CreateMasteringVoice.pEffectChain,rax
+
+
+comcall [runtime_data ppXAudio2],\
+	IXAudio2,CreateMasteringVoice,\
+	ppMasteringVoice,[runtime_data IXAudio2MasteringVoice],\
+	StreamCategory,AudioCategory_GameEffects
+
+mov CreateSourceVoice.pEffectChain,rax
+
+comcall [runtime_data ppXAudio2],\
+	IXAudio2,CreateSourceVoice,\
+	ppSourceVoice,[runtime_data ppSourceVoice],\
+	pSourceFormat,[rel wave_format],\
+	Flags,0,\
+	MaxFrequencyRatio,__float32__(1.0)
+
+
+%define channel_number 2
+%define sample_rate 48000
+%define sample_depth 16
+%define byte_per_second channel_number*sample_rate*sample_depth/8
+%define buffer_size 0x2000
+
+mov [XAUDIO2_BUFFER Flags],dword XAUDIO2_END_OF_STREAM
+mov [XAUDIO2_BUFFER AudioBytes],dword buffer_size
+clr xmm0
+vmovdqu [XAUDIO2_BUFFER PlayBegin],ymm0
+mov [XAUDIO2_BUFFER LoopCount],XAUDIO2_LOOP_INFINITE
+
+
+comcall [runtime_data ppSourceVoice],\
+	IXAudio2SourceVoice,SubmitSourceBuffer,\
+	pBuffer,[XAUDIO2_BUFFER Flags],\
+	pBufferWMA,NULL
+
+
 
 
 invoke SendMessageA,\
-	hWnd,[runtime_data_base+runtime_data_base.hwnd],\
+	hWnd,[runtime_data hwnd],\
 	Msg,WM_KEYDOWN,\
 	wParam,VK_SPACE,\
 	lParam,NULL
@@ -124,10 +182,20 @@ invoke UnregisterClassA,\
 exit
 
 presskey:
+endbr64
 	cmp DefWindowProcA.wParam,VK_SPACE
 	jnz presskey_quit
 	pushmulti rdi,rsi,rbx
-	mov rbx,[data_section+runtime_data_base.stackspace]
+	lea rsi,[data_section+runtime_data_base.ppSourceVoice]
+%xdefine runtime_data rsi-runtime_data_base.ppSourceVoice+runtime_data_base.%+
+	comcall [runtime_data ppSourceVoice],\
+	IXAudio2SourceVoice,Start,\
+	Flags,0,\
+	OperationSet,0,\
+	shadow
+
+	mov rbx,[XAUDIO2_BUFFER pAudioData]
+	add rbx,buffer_size*2
 	mov rdi,rbx
 	mov ecx,1024
 randomize_memory:
@@ -140,6 +208,14 @@ randomize_memory:
 	;[rbx]:1024 qwords
 	%include "quicksort.asm"
 
+
+
+	comcall [data_section+runtime_data_base.ppSourceVoice],\
+	IXAudio2SourceVoice,Stop,\
+	Flags,0,\
+	OperationSet,0
+
+	release 4
 	popall
 presskey_quit:
 clr SendMessageA.rv
@@ -148,20 +224,25 @@ ret
 display_list:
 ;list=[rsi]
 ;number=1024
-pushmulti rax,rcx,rdx,rsi,r8,r9,r10,r11
+pushmulti rax,rcx,rdx,rsi,r8,r9,r10,r11,rbx,rdi
 enter
 	alignsp
 	reserve 8
 	%define D2D_RECT_F rbp-D2D_RECT_F_size
-	mov rsi,[data_section+runtime_data_base.stackspace]
+
+	lea rbx,[data_section+runtime_data_base.XAUDIO2_BUFFER+XAUDIO2_BUFFER.pAudioData]
+%xdefine runtime_data rbx-runtime_data_base.XAUDIO2_BUFFER-XAUDIO2_BUFFER.pAudioData+runtime_data_base.%+
+
+	mov rsi,[XAUDIO2_BUFFER pAudioData]
+	add rsi,buffer_size*2
 	clr eax
 	mov [D2D_RECT_F+D2D_RECT_F.top],eax
 	mov [D2D_RECT_F-4],dword 1024
 
-	comcall [data_section+runtime_data_base.ID2D1RenderTarget],\
+	comcall [runtime_data ID2D1RenderTarget],\
 		ID2D1RenderTarget,BeginDraw
 
-	comcall [data_section+runtime_data_base.ID2D1RenderTarget],\
+	comcall [runtime_data ID2D1RenderTarget],\
 		ID2D1RenderTarget,Clear,\
 		clearColor,[rel backgroundColor]
 
@@ -172,16 +253,40 @@ display_single_value:
 	vmovss [D2D_RECT_F+D2D_RECT_F.left],xmm0
 	lodsq
 	shr rax,54
+	test eax,(1<<7)-1
+	jnz no_sonification
+	test eax,eax
+	jz no_sonification
+
+
+	vpbroadcastw ymm1,[rel amplitude]
+	vpcmpeqq ymm2,ymm2
+	mov rdx,buffer_size/32
+	mov rdi,[XAUDIO2_BUFFER pAudioData]
+	mov ecx,eax
+	shr ecx,7
+	push rcx
+fill_square_wave:
+	vmovdqu [rdi],ymm1
+	add rdi,0x20
+	loop fill_square_wave
+	mov rcx,[rsp]
+	vpxor ymm1,ymm2
+	sub edx,ecx
+	jnb fill_square_wave
+	release 1
+
+no_sonification:
 	vcvtsi2ss xmm0,eax
 	vmovss [D2D_RECT_F+D2D_RECT_F.bottom],xmm0
-	comcall [data_section+runtime_data_base.ID2D1RenderTarget],\
+	comcall [runtime_data ID2D1RenderTarget],\
 		ID2D1RenderTarget,FillRectangle,\
-		brush,[data_section+runtime_data_base.pBrush],\
+		brush,[runtime_data pBrush],\
 		rect,[D2D_RECT_F]
 	dec dword [D2D_RECT_F-4]
 	jnz display_single_value
 
-	comcall [data_section+runtime_data_base.ID2D1RenderTarget],\
+	comcall [runtime_data ID2D1RenderTarget],\
 		ID2D1RenderTarget,EndDraw,\
 		tag1,NULL,\
 		tag2,NULL
@@ -191,35 +296,55 @@ ret
 
 
 alignb 16
+
 EFI_GUID IID_ID2D1Factory,\
 	0x6152247, 0x6F50, 0x465A, 0x92, 0x45, 0x11, 0x8B, 0xFD, 0x3B, 0x60, 0x07
 
+
+%macro jumptable_ 0-*
+	%%start:
+	%rep %0/2
+	    dd %2-%%start
+	    %rotate 2
+	%endrep
+	%rep %0/2
+	    dw %1
+	    %rotate 2
+	%endrep
+%endmacro
+
 jumptable_default:
-jumptable DefWindowProc,\
+jumptable_ \
 	WM_CLOSE,closewindow,\
 	WM_KEYDOWN,presskey,\
 	WM_LBUTTONDOWN,click
 
-clearColor:dd 0,0,0,1.0
 
-backgroundColor:dd 0,1.0,0.5,1.0
+
+backgroundColor:dd 	0,		1.0,	0.5,	1.0
+
+clearColor:dd 		0,		0,		0,		1.0
+
+finish_color:dd 	1.0,	0.2,	0.4,	1.0
 
 value1:dd 1.0
 
 
-window_class_name:
-db 'fullscreen',0
+wave_format:
 
-sleepms:
-pushmulti rax,rdx,r8,r9,r10,r11
-enter
-alignsp
-invoke Sleep,shadow
-leave
-popall
-ret
+dw WAVE_FORMAT_PCM,channel_number
+dd sample_rate,sample_depth*channel_number*sample_rate/8
+dw sample_depth*channel_number/8,sample_depth,0
+
+amplitude:dw 0x4000
+
+window_class_name:
+db 'Q',0
+
+
 
 click:
+endbr64
 	push rcx
 	invoke ReleaseCapture,shadow
 	invoke SendMessageA,\
@@ -235,32 +360,55 @@ ret
 
 
 closewindow:
-	push DestroyWindow.hWnd
-	comcall [data_section+runtime_data_base.pBrush],\
+endbr64
+	pushmulti rsi,DestroyWindow.hWnd
+	reserve 1
+	lea rsi,[data_section+runtime_data_base.pBrush]
+%xdefine runtime_data rsi-runtime_data_base.pBrush+runtime_data_base.%+
+	comcall [runtime_data pBrush],\
 	IUnknown,Release,\
 	shadow
-	comcall [data_section+runtime_data_base.ID2D1RenderTarget],\
+	comcall [runtime_data ID2D1RenderTarget],\
 	IUnknown,Release
-	comcall [data_section+runtime_data_base.ID2D1Factory],\
+	comcall [runtime_data ID2D1Factory],\
+	IUnknown,Release
+	comcall [runtime_data ppSourceVoice],\
+	IXAudio2Voice,DestroyVoice
+	comcall [runtime_data IXAudio2MasteringVoice],\
+	IXAudio2Voice,DestroyVoice
+	comcall [runtime_data ppXAudio2],\
 	IUnknown,Release
 	invoke DestroyWindow,\
-		hWnd,[rsp+0x20]
+		hWnd,[rsp+0x30]
 	invoke PostQuitMessage,\
 		nExitCode,0
-	release 5
+	release 6
+	pop rsi
 clr SendMessageA.rv
 ret
 
 	WndProc:
-		cmp DefWindowProcA.Msg,[data_section+runtime_data_base.maxmessage]
-		ja DefWindowProc
-		mov rax,[data_section+runtime_data_base.windproc]
-		push rdx
-		movsxd rdx,[rax+rdx*4]
-		add rax,rdx
-		pop rdx
+		pushmulti rcx,rdx,rsi,rbx,rdi
+		lea rsi,[data_section]
+		mov ecx,[rsi+runtime_data_base.maxmessage]
+		mov rbx,[rsi+runtime_data_base.windproc]
+		lea rdi,[rbx+rcx*4]
+		mov eax,DefWindowProcA.Msg
+		repnz scasw
+		jnz message_handler_default
+		sub ecx,[rsi+runtime_data_base.maxmessage]
+		neg ecx
+		movsxd rax,[rbx+rcx*4-4]
+		add rax,rbx
+		popall
 		jmp rax
-	DefWindowProc:
+
+	message_handler_default:
+		pop rdi
+		pop rbx
+		pop rsi
+		pop rdx
+		pop rcx
 		reserve 5
 		invoke DefWindowProcA
 		release 5

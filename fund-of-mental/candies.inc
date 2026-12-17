@@ -65,10 +65,10 @@ aliases UINT16,\
 	INT16,CHAR16,WORD
 
 aliases UINT32,\
-	INT,UINT,INT32,int,uint,FLOAT,DWORD
+	INT,UINT,INT32,int,uint,FLOAT,DWORD,float
 
 aliases UINT64,\
-	INTN,UINTN,INT64,DOUBLE,QWORD,BOOL,LRESULT,dptr(x)
+	INTN,UINTN,INT64,DOUBLE,QWORD,BOOL,LRESULT,dptr(x),double
 
 %define LPCSTR 	ptr(const char)
 %define LPSTR  	ptr(char)

@@ -19,7 +19,7 @@ aliases UINT32,\
 declare HRESULT,\
 D2D1CreateFactory,\
     _In_,       D2D1_FACTORY_TYPE,          factoryType,\
-    _In_,       ptr(REFIID),                riid,\
+    _In_,       REFIID,                riid,\
     _In_opt_,   ptr(D2D1_FACTORY_OPTIONS),  pFactoryOptions,\
     _Out_,      ptr(void),                 ppIFactory
 
@@ -68,6 +68,11 @@ enum D2D1_RENDER_TARGET_TYPE_DEFAULT,\
     D2D1_RENDER_TARGET_TYPE_SOFTWARE,\
     D2D1_RENDER_TARGET_TYPE_HARDWARE
 
+struc D2D1_PIXEL_FORMAT
+    DXGI_FORMAT     .format;
+    D2D1_ALPHA_MODE .alphaMode;
+endstruc
+
 struc D2D1_RENDER_TARGET_PROPERTIES
     D2D1_RENDER_TARGET_TYPE  .type;
     .pixelFormat            resb D2D1_PIXEL_FORMAT_size
@@ -85,10 +90,6 @@ enum D2D1_FEATURE_LEVEL_DEFAULT,\
     D2D1_FEATURE_LEVEL_9,\
     D2D1_FEATURE_LEVEL_10
 
-struc D2D1_PIXEL_FORMAT
-    DXGI_FORMAT     .format;
-    D2D1_ALPHA_MODE .alphaMode;
-endstruc
 
 enum D2D1_ALPHA_MODE_UNKNOWN,\
     D2D1_ALPHA_MODE_PREMULTIPLIED,\
@@ -281,6 +282,25 @@ CreateSolidColorBrush,\
     const,ptr(D2D1_COLOR_F),color,\
     const,ptr(D2D1_BRUSH_PROPERTIES),brushProperties,\
     out,ptr(ID2D1SolidColorBrush),solidColorBrush
+
+struc ID2D1Brush
+    .IUnknown       resb IUnknown_size
+	POINTER .GetFactory
+	POINTER .SetOpacity
+	POINTER .SetTransform
+	POINTER .GetOpacity
+	POINTER .GetTransform
+endstruc
+
+struc ID2D1SolidColorBrush 
+	.ID2D1Brush resb ID2D1Brush_size
+	POINTER .SetColor
+	POINTER .GetColor
+endstruc
+
+comdeclare void,\
+SetColor,\
+  	[in],ptr(const D2D1_COLOR_F),color
 
 comdeclare VOID,BeginDraw
 comdeclare HRESULT,\

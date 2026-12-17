@@ -555,6 +555,9 @@ struc IUnknown
     POINTER .Release
 endstruc
 
+aliases POINTER,\
+    REFIID,REFCLSID,LPUNKNOWN,LPCGUID
+
 aliases UINT32,\
     HRESULT
 
@@ -568,16 +571,14 @@ CoInitializeEx,\
 %define COINIT_DISABLE_OLE1DDE    0x4
 %define COINIT_SPEED_OVER_MEMORY  0x8
 
-aliases POINTER,\
-    LPUNKNOWN
 
 declare HRESULT,\
 CoCreateInstance,\
-  [in], ptr(REFCLSID),  rclsid,\
+  [in], REFCLSID,  rclsid,\
   [in], LPUNKNOWN,      pUnkOuter,\
   [in], DWORD,          dwClsContext,\
-  [in], ptr(REFIID),    riid,\
-  [out],ptr(LPVOID),    ppv
+  [in], REFIID,    riid,\
+  [out],LPVOID,    ppv
 
 
 %define CLSCTX_INPROC_SERVER 0x1
@@ -660,8 +661,8 @@ CoCreateInstance,\
 
 comdeclare HRESULT,\
 QueryInterface,\
-    in,ptr(REFIID),riid,\
-    out,ptr(void),ppvObject
+    in,     REFIID,    riid,\
+    out,    ptr(void),      ppvObject
 
 aliases UINT32,\
     ULONG
